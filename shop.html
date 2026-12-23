@@ -323,6 +323,7 @@ const MARK = 'assets/logo-mark.png';   // 缺照片時的替代圖
 const CAT_ORDER = ['aoc','fairtex','shorts','wraps','gear','other'];
 const CAT_NAMES = { aoc:'AOC 服飾', fairtex:'拳套', shorts:'拳褲', wraps:'手綁帶', gear:'裝備', other:'其他' };
 const SHOW_SOLD_OUT = true;    // true = 全部售完的商品也列出來（紅色「售完」，排在分類最後、照片變淡）
+const SET3_PARTS = ['AOC-TS-W-','AOC-TS-BLA-','AOC-JK-BLA-'];   // 三件組＝白T、黑T、防風外套（跟 inventory.html 同一組貨號）
 const LOW_STOCK = 3;           // 剩 1–3 件 = 少量
 const LINE_ADD = 'https://lin.ee/RlwlCAX';   // 加好友連結（電腦用）
 const LINE_OA = '@797piylm';                 // 上面那個連結轉到的官方帳號（手機帶字用）
@@ -365,6 +366,9 @@ function buildGroups(prodData){
     if (!map[key]) map[key] = { key, cat: p.cat||'other', name: base, variants: [] };
     map[key].variants.push({ id:p.id, sku:p.sku, size, stock:Number(p.stock)||0, p1:Number(p.p1)||0, p2:Number(p.p2)||0 });
   });
+  // 三件組自己的庫存永遠是 0（庫存系統賣一組是扣三件單品），所以照單品算：每種不分尺寸加總，取最少的那種
+  const sumOf = sku => list.reduce((s,p) => s + (String(p.sku||'').startsWith(sku) ? Math.max(0, Number(p.stock)||0) : 0), 0);
+  Object.values(map).forEach(g => g.variants.forEach(v => { if (v.sku === 'AOC-SET3') v.stock = Math.min(...SET3_PARTS.map(sumOf)); }));
   const out = Object.values(map).map(g => {
     g.variants.sort((a,b) => sizeKey(a.size) - sizeKey(b.size));
     g.stock = g.variants.reduce((s,v) => s + v.stock, 0);
