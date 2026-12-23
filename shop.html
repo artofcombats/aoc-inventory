@@ -23,6 +23,7 @@
   --en:'Plus Jakarta Sans','Noto Sans TC',sans-serif;
   --zh:'Noto Sans TC','Plus Jakarta Sans',-apple-system,sans-serif;
   --topoff:0px;
+  --ease:cubic-bezier(.22,.8,.26,1);
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html{-webkit-text-size-adjust:100%}
@@ -199,6 +200,50 @@ footer .copy{margin-top:20px;font-family:var(--en);font-size:11px;color:#B0B0B0;
   .d-name{font-size:18px}
   .d-info .btn{align-self:stretch}
 }
+
+/* ===== 動作與 LINE 帶字（2026-12-23，五處） ===== */
+/* 1 詳情滑上來／滑下去。show = 有顯示，open = 滑到定位 */
+.modal{background:rgba(26,26,26,0);transition:background-color .3s var(--ease)}
+.modal.show{display:flex}
+.modal.open{background:rgba(26,26,26,.5)}
+.modal:not(.open){pointer-events:none}
+.sheet{transform:translateY(24px);opacity:0;transition:transform .32s var(--ease),opacity .24s var(--ease)}
+.modal.open .sheet{transform:none;opacity:1}
+@media (max-width:767px){ .sheet{transform:translateY(100%);opacity:1} }
+/* 2 只有一張照片：小圖列完全不佔位（原本 hidden 沒生效，會留 21px 空白條） */
+.thumbs[hidden]{display:none}
+/* 打開時還不知道有幾張照片（網路慢）：小圖浮在照片下緣，不撐高視窗 */
+.d-left{position:relative}
+.thumbs.over{position:absolute;left:0;right:0;bottom:0;z-index:2;background:none;border-top:0}
+/* 3 分類底色滑過去：底色是獨立一塊 .pill，按鈕本身透明疊在上面 */
+.cats{position:relative}
+@media (max-width:767px){ .cats{padding-bottom:2px;margin-bottom:-2px} }   /* 橫捲後膠囊底邊才不會被切掉，版面高度不變 */
+.cat{position:relative;z-index:1}
+.cats .pill{position:absolute;z-index:0;left:0;top:0;border-radius:999px;background:var(--brand);pointer-events:none;transition:transform .28s var(--ease),width .28s var(--ease),height .28s var(--ease)}
+.cats .pill.still{transition:none}
+.cat.active,.cat.active:hover{background:transparent;border-color:transparent}
+.cat,.cat small{transition:color .2s,transform .28s var(--ease)}
+/* 4 按下微縮 */
+.btn,.cat,.card,.size,.sheet .close{-webkit-tap-highlight-color:transparent}
+.btn{transition:opacity .15s,transform .28s var(--ease)}
+.card{transition:border-color .15s,transform .28s var(--ease)}
+button.size,.sheet .close{transition:transform .28s var(--ease),background-color .2s,color .2s,border-color .2s}
+.btn:active,.cat:active,button.size:active,.sheet .close:active{transform:scale(.94);transition-duration:.08s}
+.card:active{transform:scale(.985);transition-duration:.08s}
+.cats .pill{scale:1}
+.cats:has(.cat.active:active) .pill{scale:.94}
+/* 5 有貨的尺寸可以點選 */
+button.size .stock,button.size .lbl{transition:color .2s}
+button.size[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
+button.size[aria-pressed=true] .stock,button.size[aria-pressed=true] .lbl{color:rgba(255,255,255,.8)}
+button.size[aria-pressed=true] .stock::before{background:#fff}
+button.size:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+/* 手機開「減少動態效果」：全部不動，結果照樣顯示 */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition:none!important}
+  .btn:active,.cat:active,.card:active,button.size:active,.sheet .close:active{transform:none}
+  .cats:has(.cat.active:active) .pill{scale:1}
+}
 </style>
 </head>
 <body>
@@ -224,7 +269,7 @@ footer .copy{margin-top:20px;font-family:var(--en);font-size:11px;color:#B0B0B0;
 <div class="main">
   <aside class="side">
     <h3>Category</h3>
-    <div class="cats" id="cats"></div>
+    <div class="cats" id="cats"><span class="pill still" id="cat-pill" hidden></span></div>
   </aside>
   <div class="content">
     <div class="content-head"><h2 id="head-title">全部商品</h2><span id="head-count"></span></div>
@@ -267,7 +312,7 @@ footer .copy{margin-top:20px;font-family:var(--en);font-size:11px;color:#B0B0B0;
         <div class="member"><span class="lbl">會員價</span><span class="num" id="d-p2"></span></div>
       </div>
       <div class="d-sizes"><h4 id="d-sizes-title">尺寸與庫存</h4><div class="sizes" id="d-sizes"></div></div>
-      <a class="btn btn-solid" href="https://lin.ee/RlwlCAX" target="_blank" rel="noopener">LINE 詢問</a>
+      <a class="btn btn-solid" id="d-line" href="https://lin.ee/RlwlCAX" target="_blank" rel="noopener">LINE 詢問</a>
     </div>
   </div>
 </div>
@@ -279,6 +324,8 @@ const CAT_ORDER = ['aoc','fairtex','shorts','wraps','gear','other'];
 const CAT_NAMES = { aoc:'AOC 服飾', fairtex:'拳套', shorts:'拳褲', wraps:'手綁帶', gear:'裝備', other:'其他' };
 const SHOW_SOLD_OUT = true;    // true = 全部售完的商品也列出來（紅色「售完」，排在分類最後、照片變淡）
 const LOW_STOCK = 3;           // 剩 1–3 件 = 少量
+const LINE_ADD = 'https://lin.ee/RlwlCAX';   // 加好友連結（電腦用）
+const LINE_OA = '@797piylm';                 // 上面那個連結轉到的官方帳號（手機帶字用）
 const REFRESH_MS = 60000;      // 每 60 秒只重抓 products（16 KB），不抓照片
 const AOC_ORDER = ['AOC 運動涼感T 白色','AOC 運動涼感T 黑色','AOC 運動涼感T 圓形LOGO款','AOC 運動涼感背心','AOC 運動防風外套','AOC 三件組','AOC 小毛巾','AOC 大浴巾','AOC水洗老爺帽'];
 const SIZE_RANK = { XS:1, S:2, M:3, L:4, XL:5, XXL:6, '2XL':6 };
@@ -288,6 +335,7 @@ let groups = [];            // 顯示用：同款不同尺寸合併成一張卡
 let currentCat = 'all';
 let lastProductsRaw = '';
 const photoKeys = {};       // 哪些商品 id 有照片（shallow，不含照片本身）
+const photoCount = {};      // id -> 幾張照片（shallow 只查張數）；打開詳情前就要知道，才能先留好小圖列
 const photoCache = {};      // id -> { first: dataURI, all: [dataURI...] }
 
 function money(n){ return '$' + Number(n||0).toLocaleString('en-US'); }
@@ -348,21 +396,49 @@ function visible(){ return groups.filter(g => SHOW_SOLD_OUT || g.stock > 0); }
 
 function phHtml(){ return `<div class="ph"><img src="${MARK}" alt=""></div>`; }
 
-function renderCats(){
+/* 分類：按鈕只在分類清單變動時才重建，平常只換 active 和數字，底色才滑得起來 */
+let catsSig = '';
+function renderCats(reveal){
+  const box = document.getElementById('cats');
   const all = visible();
-  const counts = {}; all.forEach(g => counts[g.cat] = (counts[g.cat]||0) + 1);
-  let html = `<button class="cat ${currentCat==='all'?'active':''}" onclick="filterCat('all')"><span>全部</span><small>${all.length}</small></button>`;
-  CAT_ORDER.forEach(c => {
-    if (!counts[c]) return;
-    html += `<button class="cat ${currentCat===c?'active':''}" onclick="filterCat('${c}')"><span>${CAT_NAMES[c]}</span><small>${counts[c]}</small></button>`;
+  const counts = { all: all.length }; all.forEach(g => counts[g.cat] = (counts[g.cat]||0) + 1);
+  const items = ['all'].concat(CAT_ORDER.filter(c => counts[c]));
+  const rebuilt = items.join() !== catsSig;
+  if (rebuilt) {
+    catsSig = items.join();
+    const left = box.scrollLeft;
+    box.querySelectorAll('.cat').forEach(b => { catObs.unobserve(b); b.remove(); });
+    box.insertAdjacentHTML('beforeend', items.map(c =>
+      `<button class="cat" data-cat="${c}" onclick="filterCat('${c}')"><span>${c === 'all' ? '全部' : CAT_NAMES[c]}</span><small></small></button>`).join(''));
+    box.scrollLeft = left;
+    box.querySelectorAll('.cat').forEach(b => catObs.observe(b));   // 字型載入、轉向、改寬度都會重新對位
+  }
+  box.querySelectorAll('.cat').forEach(b => {
+    const on = b.dataset.cat === currentCat;
+    b.classList.toggle('active', on); b.setAttribute('aria-pressed', on);
+    b.querySelector('small').textContent = counts[b.dataset.cat];
   });
-  document.getElementById('cats').innerHTML = html;
+  movePill(!rebuilt, reveal);
 }
+function movePill(animate, reveal){
+  const box = document.getElementById('cats'), pill = document.getElementById('cat-pill');
+  const b = box.querySelector('.cat.active');
+  pill.hidden = !b; if (!b) return;
+  pill.classList.toggle('still', !animate);
+  // 用按鈕的中心點和原始寬高算（按下微縮時中心不變），小數也對得準
+  const cs = getComputedStyle(b), w = parseFloat(cs.width), h = parseFloat(cs.height), r = b.getBoundingClientRect(), o = box.getBoundingClientRect();
+  pill.style.width = w + 'px'; pill.style.height = h + 'px';
+  pill.style.transform = `translate(${r.left + r.width/2 - o.left + box.scrollLeft - w/2}px,${r.top + r.height/2 - o.top + box.scrollTop - h/2}px)`;
+  if (reveal && box.scrollWidth > box.clientWidth)      // 手機橫捲：點了分類才帶到中間，定時更新不動客人的捲動位置
+    box.scrollTo({ left: b.offsetLeft - (box.clientWidth - b.offsetWidth) / 2, behavior: calm() ? 'auto' : 'smooth' });
+}
+const catObs = new ResizeObserver(() => movePill(false));
+function calm(){ return matchMedia('(prefers-reduced-motion: reduce)').matches; }
 
 function cardHtml(g){
   const priceNum = (lo,hi) => money(lo) + (hi > lo ? ' 起' : '');
   const img = g.photoId ? `<img class="p" data-photo="${g.photoId}" alt="${esc(g.name)}">` : '';
-  return `<div class="card${g.stock > 0 ? '' : ' soldout'}" role="button" tabindex="0" aria-label="${esc(g.name)}" onclick="openDetail('${esc(g.key)}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDetail('${esc(g.key)}')}">
+  return `<div class="card${g.stock > 0 ? '' : ' soldout'}" role="button" tabindex="0" aria-label="${esc(g.name)}" data-key="${esc(g.key)}" onclick="openDetail(this.dataset.key)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDetail(this.dataset.key)}">
     <div class="card-img">${phHtml()}${img}${stockTag(g.stock)}<span class="tag-cat">${CAT_NAMES[g.cat]||g.cat}</span></div>
     <div class="card-body">
       <div class="card-name">${esc(g.name)}</div>
@@ -374,8 +450,8 @@ function cardHtml(g){
   </div>`;
 }
 
-function render(){
-  renderCats();
+function render(reveal){
+  renderCats(reveal);
   const wrap = document.getElementById('grid-wrap');
   const list = visible().filter(g => currentCat === 'all' || g.cat === currentCat);
   document.getElementById('head-title').textContent = currentCat === 'all' ? '全部商品' : CAT_NAMES[currentCat];
@@ -396,9 +472,9 @@ function render(){
 }
 
 function filterCat(c){
-  currentCat = c; render();
+  currentCat = c; render(true);
   const top = document.querySelector('.content').getBoundingClientRect().top + window.scrollY - 70;
-  if (window.scrollY > top) window.scrollTo({ top, behavior: 'smooth' });
+  if (window.scrollY > top) window.scrollTo({ top, behavior: calm() ? 'auto' : 'smooth' });
 }
 
 /* 照片：滑到才載入，而且只抓那一張（/photos/<id>/imgs/0），不是整包 20 MB */
@@ -406,10 +482,19 @@ const lazyObs = new IntersectionObserver(entries => {
   entries.forEach(e => {
     if (!e.isIntersecting) return;
     const el = e.target; lazyObs.unobserve(el);
+    loadPhotoCount(el.dataset.photo);
     loadFirstPhoto(el.dataset.photo).then(src => { if (src) { el.src = src; el.classList.add('on'); } });
   });
 }, { rootMargin: '300px 0px' });
 
+// 只問「有幾張」（回傳 {"0":true,"1":true}，幾十個字），不下載照片；查不到就當作還不知道
+function loadPhotoCount(id){
+  if (photoCount[id] !== undefined) return;
+  photoCount[id] = 0;                     // 0 = 查詢中／不知道
+  fetch(`${DB_URL}/photos/${encodeURIComponent(id)}/imgs.json?shallow=true`)
+    .then(r => r.json()).then(k => { photoCount[id] = k && typeof k === 'object' && !k.error ? Object.keys(k).length : 0; })
+    .catch(() => { delete photoCount[id]; });
+}
 function loadFirstPhoto(id){
   const c = photoCache[id] = photoCache[id] || {};
   if (c.first) return Promise.resolve(c.first);
@@ -429,10 +514,10 @@ function loadAllPhotos(id){
 }
 
 /* 詳情 */
-let detailKey = null;
+let detailKey = null, detailGroup = null, detailSize = null, closeTimer = 0;   // detailGroup：打開當下的那份資料，定時更新不會動到已開的詳情和已選尺寸
 function openDetail(key){
-  const g = groups.find(x => x.key === key); if (!g) return;
-  detailKey = key;
+  const g = groups.find(x => x.key === key); if (!g || detailKey === key) return;
+  detailKey = key; detailGroup = g; detailSize = null;
   document.getElementById('d-cat').textContent = CAT_NAMES[g.cat] || g.cat;
   document.getElementById('d-name').textContent = g.name;
   document.getElementById('d-p1').textContent = money(g.p1) + (g.p1max > g.p1 ? ' 起' : '');
@@ -440,38 +525,82 @@ function openDetail(key){
   const multiPrice = g.p1max > g.p1 || g.p2max > g.p2;
   const sized = g.variants.some(v => v.size);
   document.getElementById('d-sizes-title').textContent = sized ? '尺寸與庫存' : '庫存';
-  document.getElementById('d-sizes').innerHTML = g.variants.map(v =>
-    `<span class="size ${stockState(v.stock)}">${v.size ? `<b>${esc(v.size)}</b>` : ''}${multiPrice ? `<span class="lbl">會員 ${money(v.p2)}</span>` : ''}${stockHtml(v.stock)}</span>`).join('');
+  // 兩個以上尺寸、而且有貨的才可以點選；其他維持原本的標籤
+  document.getElementById('d-sizes').innerHTML = g.variants.map((v,i) => {
+    const inner = `${v.size ? `<b>${esc(v.size)}</b>` : ''}${multiPrice ? `<span class="lbl">會員 ${money(v.p2)}</span>` : ''}${stockHtml(v.stock)}`;
+    return g.variants.length > 1 && v.size && v.stock > 0
+      ? `<button type="button" class="size ${stockState(v.stock)}" aria-pressed="false" data-i="${i}" onclick="pickSize(${i})">${inner}</button>`
+      : `<span class="size ${stockState(v.stock)}">${inner}</span>`;
+  }).join('');
+  updateLine(g);
   const imgBox = document.getElementById('d-img'), thumbs = document.getElementById('d-thumbs');
-  imgBox.innerHTML = phHtml(); thumbs.hidden = true; thumbs.innerHTML = '';
-  document.getElementById('modal').classList.add('open');
-  document.body.style.overflow = 'hidden';
-  if (!g.photoId) return;
-  const id = g.photoId;
-  const c = photoCache[id] || {};
-  if (c.first) imgBox.innerHTML = `<img class="p" id="d-main" src="${c.first}" alt="">`;
+  const id = g.photoId, c = photoCache[id] || {};
+  const n = c.all ? c.all.length : (photoCount[id] || 0);
+  const first = c.first || (c.all || [])[0];
+  imgBox.innerHTML = first ? `<img class="p" id="d-main" src="${first}" alt="">` : phHtml();
+  // 小圖列：打開的當下就照張數排好格子（只有一張就完全不出現），照片到了只填進格子，高度不會再變
+  thumbs.classList.remove('over');
+  thumbs.hidden = n < 2;
+  thumbs.innerHTML = n < 2 ? '' : thumbCells(n);
+  showModal();
+  if (!id) return;
   loadAllPhotos(id).then(imgs => {
     if (detailKey !== key || !imgs.length) return;
-    imgBox.innerHTML = `<img class="p" id="d-main" src="${imgs[0]}" alt="">`;
-    if (imgs.length > 1) {
-      thumbs.hidden = false;
-      thumbs.innerHTML = imgs.map((s,i) => `<div class="${i?'':'active'}" onclick="detailGo(${i})"><img src="${s}" alt=""></div>`).join('');
+    const main = document.getElementById('d-main');
+    if (!main) imgBox.innerHTML = `<img class="p" id="d-main" src="${imgs[0]}" alt="">`;
+    else if (main.getAttribute('src') !== imgs[0]) main.src = imgs[0];
+    if (n < 2 && imgs.length > 1) {       // 打開時還不知道張數：小圖浮在照片下緣，不撐高
+      thumbs.classList.add('over'); thumbs.innerHTML = thumbCells(imgs.length); thumbs.hidden = false;
     }
+    [...thumbs.children].forEach((d,i) => { if (imgs[i]) d.innerHTML = `<img src="${imgs[i]}" alt="">`; else d.style.visibility = 'hidden'; });
   });
 }
+function thumbCells(n){ return Array.from({ length:n }, (_,i) => `<div class="${i?'':'active'}" onclick="detailGo(${i})"></div>`).join(''); }
+function pickSize(i){
+  const g = detailGroup; if (!g) return;
+  detailSize = detailSize === i ? null : i;
+  document.querySelectorAll('#d-sizes button').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.i) === detailSize));
+  updateLine(g);
+}
+/* LINE 預填訊息（只是填好，客人自己按送出）。
+   官方格式：https://line.me/R/oaMessage/{編碼後的帳號ID}/?{編碼後的文字}
+   電腦打開這種網址會被 LINE 轉去 LINE 官網首頁，所以電腦維持原本的加好友連結。 */
+function lineText(g){
+  const v = detailSize != null ? g.variants[detailSize] : (g.variants.length === 1 && g.variants[0].stock > 0 ? g.variants[0] : null);
+  return `你好，我想詢問 ${g.name}${v && v.size ? `，尺寸 ${v.size}` : ''}`;
+}
+function encLine(s){ return encodeURIComponent(s).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase()); }
+function isPhone(){ return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); }
+function updateLine(g){
+  document.getElementById('d-line').href = isPhone() ? `https://line.me/R/oaMessage/${encLine(LINE_OA)}/?${encLine(lineText(g))}` : LINE_ADD;
+}
 function detailGo(i){
-  const g = groups.find(x => x.key === detailKey); if (!g) return;
+  const g = detailGroup; if (!g) return;
   const imgs = (photoCache[g.photoId] || {}).all || [];
   if (!imgs[i]) return;
   document.getElementById('d-main').src = imgs[i];
   document.querySelectorAll('#d-thumbs div').forEach((t,j) => t.classList.toggle('active', j === i));
 }
+function showModal(){
+  const m = document.getElementById('modal');
+  clearTimeout(closeTimer);
+  m.classList.add('show');
+  m.querySelector('.sheet').scrollTop = 0;
+  void m.offsetHeight;                    // 先讓瀏覽器記住「在下面」的位置，再滑上來
+  m.classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
 function closeDetail(){
-  detailKey = null;
-  document.getElementById('modal').classList.remove('open');
-  document.body.style.overflow = '';
+  if (detailKey === null) return;
+  detailKey = null; detailGroup = null;
+  const m = document.getElementById('modal');
+  m.classList.remove('open');
+  document.body.style.overflow = '';      // 一關就能捲動，不等動畫
+  clearTimeout(closeTimer);
+  closeTimer = setTimeout(() => m.classList.remove('show'), calm() ? 0 : 340);
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(); });
+document.addEventListener('touchstart', () => {}, { passive:true });   // iPhone 要有這行，按下的樣式才會出現
 
 /* 資料：products（約 16 KB）＋ photos 的 key 清單（shallow，不含照片） */
 function loadProducts(first){
